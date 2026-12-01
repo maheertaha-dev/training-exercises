@@ -116,7 +116,123 @@ doesn't know who is asking and can't create a repo for anyone.
 
 ## Part 2 — Carforce API (our project's Rails backend)
 
-_To be added: GET, POST `/auth/sign_in` with a JSON body, and an unauthenticated request that fails._
+Base URL: `https://prelivev2-dubizzle-cars.empgautos.com` (pre-live environment).
+
+### 1. GET: public tenant details (no login needed)
+
+```bash
+curl -i https://prelivev2-dubizzle-cars.empgautos.com/current/public_details
+```
+
+```http
+HTTP/2 200
+content-type: application/json; charset=utf-8
+vary: Accept,Origin,Accept-Encoding
+etag: W/"e5cdc4a90ef285be41d6e6df43c18a6d"
+cache-control: max-age=0, private, must-revalidate
+x-request-id: 861231cf-0d76-48c6-b4ff-c164897385dc
+x-runtime: 0.022929
+cf-cache-status: DYNAMIC
+server: cloudflare
+
+{"success":true,"tenant":{"id":4,"name":"Dubizzle Cars","domain":"empgautos.com","cities":[{"id":10,"name":"Abu Dhabi"}, ...]}, ...}
+```
+
+**Status `200 OK`**: this is one of the few endpoints that skips the login check
+(`skip_before_action :authenticate_user!`). The login screen needs the tenant's logo and settings
+before anyone has signed in. The tenant is picked from the **domain** of the URL, so no ID is sent.
+
+| Header | Why it matters |
+| --- | --- |
+| `cache-control: max-age=0, private, must-revalidate` | Rails' default. Shared caches must not store the response, and the browser must check with the server again every time. Compare GitHub's `public, max-age=60`. |
+| `etag` | Rails computes a hash of the body, so a repeat request with `If-None-Match` can get `304`. |
+| `x-request-id` | A unique ID that Rails tags every log line with. Give it to a backend dev to find this request in the logs. |
+| `x-runtime` | Seconds Rails spent on the request (23 ms). Network time is not included. |
+| `server: cloudflare`, `cf-cache-status: DYNAMIC` | The request passed through Cloudflare first, which didn't cache it because it's an API response. |
+| `success: true` in the body | Carforce's own convention: the frontend checks `success` in addition to the status code. |
+
+### 2. POST with a JSON body: sign in (wrong password on purpose)
+
+```bash
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  https://prelivev2-dubizzle-cars.empgautos.com/auth/sign_in \
+  -d '{"email":"curl-exercise@example.com","password":"wrong-password"}'
+```
+
+```http
+HTTP/2 401
+content-type: application/json; charset=utf-8
+vary: Accept,Origin,Accept-Encoding
+cache-control: no-cache
+x-request-id: 399b9b89-ff8c-4f02-845c-be41f42120db
+x-runtime: 0.023337
+
+{"success":false,"errors":["Invalid login credentials. Please try again."]}
+```
+
+**Status `401 Unauthorized`**: the JSON body was parsed (the server read the email and password),
+but the credentials are wrong. I used fake credentials on purpose, so no real account was used
+and nothing was written to the pre-live database.
+
+- `Content-Type: application/json` is what makes Rails parse the body into `params[:email]` and
+  `params[:password]`.
+- The message doesn't say whether the email exists or only the password was wrong. That prevents
+  checking which emails have accounts.
+- With valid credentials the response is `200` and carries the tokens in **response headers**
+  (`Authorization: Bearer …`, `Refresh-Token`), not only in the body. The frontend saves them in
+  cookies and sends them on every later request.
+- `x-runtime` is about 10x the GET's, because checking a password hash (bcrypt) is deliberately slow.
+
+### 3. Failing request: a protected endpoint without a token
+
+```bash
+curl -i https://prelivev2-dubizzle-cars.empgautos.com/api/crm/banks
+```
+
+```http
+HTTP/2 401
+content-type: application/json; charset=utf-8
+cache-control: no-cache
+x-request-id: fe5e0ae9-7379-4f5a-85c9-d5f1a318cc56
+x-runtime: 0.002246
+
+{"errors":["You need to sign in or sign up before continuing."]}
+```
+
+**Status `401 Unauthorized`**: every `/api/...` controller requires a logged-in user. There was no
+`Authorization` header, so the request was stopped by the very first filter.
+
+- `x-runtime: 0.002246`, about **2 ms**: the request never reached a database query or the
+  controller action, because it was rejected first. Compare it with the 23 ms requests above.
+- The error shape is `{"errors": [...]}` without `success`, unlike the sign-in error. Different
+  layers (the Devise auth gem vs. our own controllers) format errors differently, which is why the
+  frontend's `getErrorString` reads `error`, `errors` and `message`.
+
+### Bonus: the CORS preflight a browser sends first
+
+```bash
+curl -i -X OPTIONS \
+  -H "Origin: https://example.com" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: authorization" \
+  https://prelivev2-dubizzle-cars.empgautos.com/api/crm/banks
+```
+
+```http
+HTTP/2 200
+access-control-allow-origin: *
+access-control-allow-methods: GET, POST, OPTIONS, DELETE, PUT
+access-control-allow-headers: authorization
+access-control-expose-headers: access-token, expiry, token-type, uid, client, Authorization, Refresh-Token
+access-control-max-age: 7200
+```
+
+The browser asks first: "may a page from another origin send a GET with an `authorization`
+header?" `Rack::Cors` answers yes. Without `access-control-expose-headers`, JavaScript could not
+read the `Authorization` / `Refresh-Token` headers that sign-in returns. `max-age: 7200` lets the
+browser skip asking again for 2 hours.
 
 ---
 
