@@ -1,0 +1,187 @@
+// AutoCare ERD - paste into https://dbdiagram.io to view / export as PNG or PDF
+
+Project autocare {
+  database_type: 'MySQL'
+  Note: 'Vehicle Service & Repair Management System'
+}
+
+Table customers {
+  customer_id int [pk, increment]
+  full_name varchar(100) [not null]
+  phone varchar(20) [not null]
+  email varchar(150) [unique, null]
+  address varchar(255) [null]
+  is_active boolean [not null, default: true]
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table vehicles {
+  vehicle_id int [pk, increment]
+  customer_id int [not null, ref: > customers.customer_id]
+  registration_no varchar(20) [not null, unique]
+  make varchar(50) [not null]
+  model varchar(50) [not null]
+  manufacture_year smallint [not null, note: '1950-2100']
+  is_active boolean [not null, default: true]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+  indexes {
+    (vehicle_id, customer_id) [unique, note: 'composite FK target']
+  }
+}
+
+Table branches {
+  branch_id int [pk, increment]
+  name varchar(100) [not null, unique]
+  address varchar(255) [not null]
+  phone varchar(20) [null]
+  is_active boolean [not null, default: true]
+  created_at datetime [not null]
+}
+
+Table technicians {
+  technician_id int [pk, increment]
+  branch_id int [not null, ref: > branches.branch_id]
+  full_name varchar(100) [not null]
+  phone varchar(20) [not null]
+  email varchar(150) [unique, null]
+  is_active boolean [not null, default: true]
+  created_at datetime [not null]
+  indexes {
+    (technician_id, branch_id) [unique, note: 'composite FK target']
+  }
+}
+
+Table service_catalog {
+  service_id int [pk, increment]
+  service_code varchar(20) [not null, unique]
+  name varchar(100) [not null]
+  description varchar(255) [null]
+  standard_price decimal(12,2) [not null, note: '>= 0, CURRENT price']
+  is_active boolean [not null, default: true]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+}
+
+Table parts {
+  part_id int [pk, increment]
+  part_code varchar(30) [not null, unique]
+  name varchar(100) [not null]
+  unit_price decimal(12,2) [not null, note: '>= 0, CURRENT price']
+  is_active boolean [not null, default: true]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+}
+
+Table bookings {
+  booking_id int [pk, increment]
+  customer_id int [not null]
+  vehicle_id int [not null]
+  branch_id int [not null, ref: > branches.branch_id]
+  scheduled_at datetime [not null]
+  status booking_status [not null, default: 'scheduled']
+  cancelled_at datetime [null]
+  notes varchar(255) [null]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+  indexes {
+    (booking_id, customer_id, vehicle_id, branch_id) [unique, note: 'composite FK target']
+    (branch_id, scheduled_at)
+  }
+}
+
+Table jobs {
+  job_id int [pk, increment]
+  branch_id int [not null, ref: > branches.branch_id]
+  customer_id int [not null]
+  vehicle_id int [not null]
+  booking_id int [null, unique, note: 'NULL = walk-in']
+  status job_status [not null, default: 'open']
+  opened_at datetime [not null]
+  completed_at datetime [null]
+  odometer_km int [null]
+  notes varchar(255) [null]
+  created_at datetime [not null]
+  updated_at datetime [not null]
+  indexes {
+    (job_id, branch_id) [unique, note: 'composite FK target']
+    (vehicle_id, customer_id, opened_at)
+    (branch_id, status, completed_at)
+  }
+}
+
+Table job_services {
+  job_id int [not null]
+  service_id int [not null, ref: > service_catalog.service_id]
+  branch_id int [not null]
+  technician_id int [null]
+  price_charged decimal(12,2) [not null, note: 'snapshot, >= 0']
+  notes varchar(255) [null]
+  created_at datetime [not null]
+  indexes {
+    (job_id, service_id) [pk]
+  }
+}
+
+Table job_parts {
+  job_id int [not null, ref: > jobs.job_id]
+  part_id int [not null, ref: > parts.part_id]
+  quantity int [not null, note: '> 0']
+  unit_price_charged decimal(12,2) [not null, note: 'snapshot, >= 0']
+  line_total decimal(12,2) [note: 'GENERATED quantity * unit_price_charged']
+  created_at datetime [not null]
+  indexes {
+    (job_id, part_id) [pk]
+  }
+}
+
+Table invoices {
+  invoice_id int [pk, increment]
+  invoice_no varchar(20) [not null, unique]
+  job_id int [not null, unique]
+  issued_at datetime [not null]
+  services_total decimal(12,2) [not null]
+  parts_total decimal(12,2) [not null]
+  total_amount decimal(12,2) [note: 'GENERATED services_total + parts_total']
+  created_at datetime [not null]
+}
+
+Table payments {
+  payment_id int [pk, increment]
+  invoice_id int [not null, ref: > invoices.invoice_id]
+  amount decimal(12,2) [not null, note: '> 0']
+  method payment_method [not null]
+  paid_at datetime [not null]
+  reference_no varchar(50) [null]
+  created_at datetime [not null]
+}
+
+Enum booking_status {
+  scheduled
+  cancelled
+  attended
+}
+
+Enum job_status {
+  open
+  in_progress
+  completed
+  cancelled
+}
+
+Enum payment_method {
+  cash
+  card
+  bank_transfer
+}
+
+// composite foreign keys (ownership / branch consistency)
+Ref: bookings.(vehicle_id, customer_id) > vehicles.(vehicle_id, customer_id)
+Ref: jobs.(vehicle_id, customer_id) > vehicles.(vehicle_id, customer_id)
+Ref: jobs.(booking_id, customer_id, vehicle_id, branch_id) - bookings.(booking_id, customer_id, vehicle_id, branch_id)
+Ref: job_services.(job_id, branch_id) > jobs.(job_id, branch_id)
+Ref: job_services.(technician_id, branch_id) > technicians.(technician_id, branch_id)
+
+// one-to-one
+Ref: invoices.job_id - jobs.job_id
