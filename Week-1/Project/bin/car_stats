@@ -1,0 +1,32 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative '../lib/car_stats'
+
+if ARGV.size != 2
+  warn 'Usage: bin/car_stats DEALERS_CSV CARS_CSV'
+  exit 1
+end
+
+ARGV.each do |path|
+  abort "File not found: #{path}" unless File.exist?(path)
+end
+
+stats = CarStats.new
+stats.load_dealers(ARGV[0])
+stats.load_cars(ARGV[1])
+
+if stats.errors.any?
+  puts 'Skipped rows:'
+  stats.errors.each { |error| puts "  #{error}" }
+  puts
+end
+
+puts 'Average price per make:'
+stats.average_price_by_make.each do |make, count, average|
+  puts format('  %<make>-10s %<count>3d cars   %<average>12.2f', make: make, count: count, average: average)
+end
+puts
+
+puts 'Dealers with no cars:'
+stats.dealers_without_cars.each { |name| puts "  #{name}" }

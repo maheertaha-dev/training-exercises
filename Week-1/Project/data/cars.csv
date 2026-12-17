@@ -1,0 +1,15 @@
+dealer_id,make,model,price
+1,Toyota,Corolla,52500.00
+1,Toyota,Camry,89900.50
+2,Toyota,Land Cruiser,185000
+2,BMW,320i,61250.00
+3,BMW,X5,215000.99
+3,Honda,Civic,48000
+1,Nissan,Patrol,310000
+1,Honda,Accord,
+9,Toyota,Yaris,39000
+2,,Pilot,99000
+2,Honda,Pilot,abc
+2,Honda,CR-V
+2,"Honda,CR-V,120000
+3,Nissan,Patrol,0

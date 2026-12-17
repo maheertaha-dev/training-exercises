@@ -1,0 +1,9 @@
+AllCops:
+  TargetRubyVersion: 3.3
+  NewCops: enable
+  SuggestExtensions: false
+
+# RSpec "describe" blocks are long by design.
+Metrics/BlockLength:
+  Exclude:
+    - 'spec/**/*'
