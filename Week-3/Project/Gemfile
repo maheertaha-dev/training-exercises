@@ -1,0 +1,11 @@
+source "https://rubygems.org"
+
+gem "rails", "~> 8.1.1"
+gem "sqlite3"
+gem "puma"
+gem "bcrypt"
+
+group :development, :test do
+  gem "rspec-rails"
+  gem "brakeman", require: false
+end
